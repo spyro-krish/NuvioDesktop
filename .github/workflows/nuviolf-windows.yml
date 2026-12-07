@@ -1,0 +1,101 @@
+# Nuvio LF: builds the Windows MSI for the fork (installs side by side with official Nuvio).
+# Based on the upstream desktop-release.yml Windows job, without Sentry upload or code signing.
+#
+# One-time setup in your fork (Settings → Secrets and variables → Actions → New repository secret):
+#   NUVIO_LOCAL_PROPERTIES_BASE64 = base64 of your local.properties
+#   PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\NuvioFork\NuvioDesktop\local.properties'))
+name: Nuvio LF - Windows MSI
+
+on:
+  push:
+    branches: [nuvio-lf]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuviolf-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64 MSI
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+      WEBVIEW2_VERSION: 1.0.4078.44
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Fetch Windows runtime (Git LFS)
+        shell: bash
+        run: |
+          git lfs pull --include="composeApp/src/desktopMain/native/windows/runtime/**" --exclude=""
+          size="$(wc -c < composeApp/src/desktopMain/native/windows/runtime/libmpv-2.dll)"
+          if (( size < 1000000 )); then
+            echo "libmpv-2.dll was not materialized from Git LFS." >&2
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Write local.properties (account backend config)
+        shell: bash
+        run: |
+          if [[ -z "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            echo "Add the NUVIO_LOCAL_PROPERTIES_BASE64 repository secret (see the comment at the top of this file)." >&2
+            exit 1
+          fi
+          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          for key in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY; do
+            grep -Eq "^${key}=.+" local.properties || { echo "local.properties is missing ${key}" >&2; exit 1; }
+          done
+
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 `
+            -Version $env:WEBVIEW2_VERSION `
+            -OutputDirectory "$env:RUNNER_TEMP\nuget" `
+            -DirectDownload -NonInteractive -NoCache
+          $webView2Root = Join-Path $env:RUNNER_TEMP "nuget\Microsoft.Web.WebView2.$env:WEBVIEW2_VERSION"
+          if (-not (Test-Path (Join-Path $webView2Root "build\native\x64\WebView2Loader.dll.lib"))) {
+            throw "WebView2 SDK not found under $webView2Root"
+          }
+          "WEBVIEW2_ROOT=$webView2Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Smart Link Finder tests
+        shell: pwsh
+        run: |
+          & .\gradlew.bat :composeApp:desktopTest --tests "com.nuvio.app.features.linkfinder.*" `
+            "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" --no-configuration-cache --no-daemon --stacktrace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          & .\gradlew.bat :composeApp:packageReleaseMsi `
+            "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `
+            "-Pcompose.desktop.packaging.checkJdkVendor=false" `
+            --no-configuration-cache --no-daemon --stacktrace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem composeApp\build\compose\release-msis\*.msi | Format-List Name, Length
+
+      - name: Upload MSI
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-lf-windows-x64-${{ github.sha }}
+          path: composeApp/build/compose/release-msis/*.msi
+          if-no-files-found: error
+          retention-days: 14

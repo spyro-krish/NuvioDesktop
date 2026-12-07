@@ -8,6 +8,7 @@ import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.linkfinder.app.LinkFinderRuntime
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -113,6 +114,7 @@ object StreamsRepository {
         activeRequestKey = requestKey
         activeJob?.cancel()
         _uiState.value = StreamsUiState(requestToken = requestToken)
+        LinkFinderRuntime.onStreamsLoadStarted() // Nuvio LF: new title → new Smart Link Finder session
 
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
@@ -394,6 +396,7 @@ object StreamsRepository {
             }
 
             fun publishAddonGroup(group: AddonStreamGroup) {
+                LinkFinderRuntime.onGroupPublished(group) // Nuvio LF: rank + verify this addon's links
                 _uiState.update { current ->
                     val updated = StreamAutoPlaySelector.orderAddonStreams(
                         groups = current.groups.map { currentGroup ->

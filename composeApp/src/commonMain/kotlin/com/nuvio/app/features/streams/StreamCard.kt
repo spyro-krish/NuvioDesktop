@@ -53,6 +53,8 @@ import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.SkeletonBlock
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.debrid.DebridProviders
+import com.nuvio.app.features.linkfinder.app.LinkHealthBadges
+import com.nuvio.app.features.linkfinder.app.rememberHasLinkHealthBadges
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.usenet.isLabelBadge
 
@@ -85,8 +87,9 @@ internal fun StreamCard(
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
     val labelBadges = stream.badges.filter { it.isLabelBadge() }
+    val hasLinkFinderBadges = rememberHasLinkHealthBadges(stream) // Nuvio LF
     val hasBadges = badgeImages.isNotEmpty() || labelBadges.isNotEmpty() ||
-        (showFileSizeBadges && stream.behaviorHints.videoSize != null)
+        (showFileSizeBadges && stream.behaviorHints.videoSize != null) || hasLinkFinderBadges
     var cardPositionInRoot by remember { mutableStateOf(Offset.Zero) }
     Row(
         modifier = modifier
@@ -269,6 +272,7 @@ private fun StreamCardBadgeRow(
         if (showFileSizeBadges) {
             StreamFileSizeBadge(stream = stream)
         }
+        LinkHealthBadges(stream = stream) // Nuvio LF: "✓ 48.3 Mbps" / "✗ Dead" / "🧲 54 seeds"
     }
 }
 
