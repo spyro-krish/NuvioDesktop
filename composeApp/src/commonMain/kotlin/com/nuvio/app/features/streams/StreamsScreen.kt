@@ -861,13 +861,40 @@ internal fun StreamList(
                 }
 
                 else -> {
-                    // Nuvio LF: ranked + checked "Best links" above the per-addon sections.
+                    // Nuvio LF: best 10 ranked + checked links (full cards) above the per-addon sections.
                     item(key = "nuviolf_best_links") {
                         LinkFinderBestLinksSection(
                             groups = uiState.groups,
+                            isPlayable = { stream -> stream.isSelectableForPlayback(debridEnabled) },
                             onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        )
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        ) { stream ->
+                            val isSelectable = stream.isSelectableForPlayback(debridEnabled)
+                            val isUnsupportedTorrentStream =
+                                stream.needsLocalDebridResolve &&
+                                    !AppFeaturePolicy.p2pEnabled &&
+                                    !(debridEnabled && stream.isAddonDebridCandidate)
+                            val hasActions = stream.playableDirectUrl != null ||
+                                stream.shouldOpenExternally ||
+                                stream.isAddonDebridCandidate
+                            StreamCard(
+                                stream = stream,
+                                enabled = isSelectable || isUnsupportedTorrentStream,
+                                appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
+                                showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                                showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                badgePlacement = streamBadgeSettings.badgePlacement,
+                                onClick = {
+                                    if (isSelectable) {
+                                        onStreamSelected(stream, resumePositionMs, resumeProgressFraction)
+                                    } else if (isUnsupportedTorrentStream) {
+                                        NuvioToastController.show(torrentNotSupportedText)
+                                    }
+                                },
+                                onLongClick = { if (hasActions) onStreamLongPress(stream) },
+                                onSecondaryClick = { position -> if (hasActions) onStreamSecondaryClick(stream, position) },
+                            )
+                        }
                     }
                     streamSections.forEach { section ->
                         streamSection(
