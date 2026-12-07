@@ -95,6 +95,7 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.linkfinder.app.LinkFinderBestLinksSection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -860,6 +861,14 @@ internal fun StreamList(
                 }
 
                 else -> {
+                    // Nuvio LF: ranked + checked "Best links" above the per-addon sections.
+                    item(key = "nuviolf_best_links") {
+                        LinkFinderBestLinksSection(
+                            groups = uiState.groups,
+                            onPlay = { stream -> onStreamSelected(stream, resumePositionMs, resumeProgressFraction) },
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
                     streamSections.forEach { section ->
                         streamSection(
                             section = section,
