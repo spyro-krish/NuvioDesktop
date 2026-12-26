@@ -25,6 +25,9 @@ jobs:
     name: Windows x64 MSI
     runs-on: windows-2022
     timeout-minutes: 90
+    # Needed only by the "Publish GitHub Release" step at the end.
+    permissions:
+      contents: write
     env:
       LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       WEBVIEW2_VERSION: 1.0.4078.44
@@ -104,3 +107,54 @@ jobs:
           path: composeApp/build/compose/release-msis/*.msi
           if-no-files-found: error
           retention-days: 14
+
+      # Permanent download. Workflow artifacts expire after 14 days; a GitHub Release does not.
+      # Tag = v<app version> (the in-app updater only understands semver tags). A rebuild of the same version
+      # replaces the MSI inside the same release, so the download link printed below never changes. To publish a
+      # new version, change VERSION_NAME in composeApp/Configuration/DesktopVersion.properties and push.
+      # The built-in updater reads this repo's releases, so a higher version here is offered as an in-app update.
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          msis=(composeApp/build/compose/release-msis/*.msi)
+          if (( ${#msis[@]} != 1 )); then
+            echo "Expected exactly one MSI, found ${#msis[@]}." >&2
+            exit 1
+          fi
+          msi="${msis[0]}"
+          asset="$(basename "${msi}")"
+          version="${asset%.msi}"
+          version="${version##*-x64-}"
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Could not read a version from the MSI file name '${asset}'." >&2
+            exit 1
+          fi
+          tag="v${version}"
+          prerelease_flag=()
+          if [[ "${version}" == *-* ]]; then
+            prerelease_flag=(--prerelease)
+          fi
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          notes="Built from commit ${GITHUB_SHA} on $(date -u '+%Y-%m-%d %H:%M UTC') (${run_url}). The MSI is not code-signed, so Windows SmartScreen warns: choose More info, then Run anyway."
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${msi}" --clobber
+            gh release edit "${tag}" --notes "${notes}"
+          else
+            gh release create "${tag}" "${msi}" \
+              --target "${GITHUB_SHA}" \
+              --title "Nuvio LF ${version}" \
+              --notes "${notes}" \
+              "${prerelease_flag[@]}"
+          fi
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/${asset}"
+          echo "Permanent download: ${url}"
+          {
+            echo "## Permanent download"
+            echo
+            echo "[${asset}](${url})"
+          } >> "${GITHUB_STEP_SUMMARY}"
